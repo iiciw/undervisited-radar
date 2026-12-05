@@ -18,7 +18,7 @@
 //  - Only games under 25,000 visits are eligible; at most 10 picks, no duplicates.
 
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { join, basename } from 'node:path';
+import { join } from 'node:path';
 
 const INPUT_DIR = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
@@ -55,15 +55,17 @@ function features(g) {
 }
 
 function scoreGame(f) {
-  const L = f.meanL3;
-  let g = clamp(f.gSlope, -0.05, 0.25);
-  if (f.nz < 4) g = Math.max(0, g);                       // young: never negative growth
-  g = g * Math.pow(Math.min(1, f.nz / 6), 3);             // young: shrink growth hard
-  if (f.nz < 4) g = g * (f.nz / 4);
-  const gEff = g * 0.5;                                   // damping: halve the slope
-  let proj;
-  if (gEff > 1e-6) proj = L * ((Math.pow(1 + gEff, 30) - 1) / gEff);
-  else proj = L * 30;
+  const level = f.meanL3;                                 // robust recent daily visits
+  let growth = clamp(f.gSlope, -0.05, 0.25);
+  if (f.nz < 4) growth = Math.max(0, growth);             // young: never negative growth
+  growth = growth * Math.pow(Math.min(1, f.nz / 6), 3);   // young: shrink growth hard
+  if (f.nz < 4) growth = growth * (f.nz / 4);
+  const damped = growth * 0.5;                            // damping: halve the slope
+  // Projection = level × the sum of 30 days of damped growth (geometric series);
+  // a non-positive slope simply holds the level flat for 30 days.
+  const proj = damped > 1e-6
+    ? level * ((Math.pow(1 + damped, 30) - 1) / damped)
+    : level * 30;
   let s = Math.log(Math.max(1, proj) / f.need);
   const spikeRatio = f.last / Math.max(1, f.medL7);
   if (spikeRatio > 3) s -= 1.5 * Math.log(spikeRatio / 3);
